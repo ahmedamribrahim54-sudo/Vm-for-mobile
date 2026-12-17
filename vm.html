@@ -1,0 +1,1210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>VM Manager</title>
+<style>
+  :root {
+    --accent: #007aff;
+    --accent-press: #0067d6;
+    --text: #1d1d1f;
+    --text-2: #6e6e73;
+    --text-3: #86868b;
+    --hairline: rgba(0, 0, 0, 0.12);
+    --hairline-soft: rgba(0, 0, 0, 0.08);
+    --sidebar: #ececec;
+    --titlebar: #f5f5f5;
+    --content: #ffffff;
+    --seg-bg: #e9e9e9;
+    --danger: #ff3b30;
+    --log-bg: #1e1e1e;
+    --log-text: #9a9a9a;
+    --log-ok: #7ee787;
+    --mono: ui-monospace, "SF Mono", Menlo, Monaco, "Roboto Mono", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+    background:
+      radial-gradient(1200px 800px at 20% 10%, #4a5a7a 0%, transparent 60%),
+      radial-gradient(1000px 700px at 85% 90%, #7a4a5a 0%, transparent 55%),
+      linear-gradient(160deg, #2b2f3a 0%, #1d2027 100%);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    color: var(--text);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* ---------- Window ---------- */
+  .window {
+    width: min(1280px, 100%);
+    height: min(820px, 100%);
+    background: var(--content);
+    border-radius: 12px;
+    border: 1px solid var(--hairline);
+    box-shadow: 0 28px 70px rgba(0, 0, 0, 0.45), 0 4px 14px rgba(0, 0, 0, 0.3);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .titlebar {
+    height: 52px;
+    flex: 0 0 52px;
+    background: var(--titlebar);
+    border-bottom: 1px solid var(--hairline);
+    display: flex;
+    align-items: center;
+    padding: 0 20px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  .traffic { display: flex; gap: 8px; }
+  .traffic span {
+    width: 12px; height: 12px; border-radius: 50%;
+    border: 0.5px solid rgba(0,0,0,0.12);
+  }
+  .traffic .r { background: #ff5f57; }
+  .traffic .y { background: #febc2e; }
+  .traffic .g { background: #28c840; }
+  .menu-btn {
+    display: none;
+    border: none; background: transparent;
+    font-size: 18px; line-height: 1;
+    color: var(--text); cursor: pointer;
+    padding: 6px 10px 6px 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .titlebar .title {
+    flex: 1;
+    text-align: center;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .titlebar .tb-balance { width: 52px; }
+
+  .win-body { flex: 1; display: flex; min-height: 0; }
+
+  /* ---------- Sidebar ---------- */
+  .sidebar {
+    width: 248px;
+    flex: 0 0 248px;
+    background: var(--sidebar);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 12px 10px;
+    min-height: 0;
+  }
+  .search {
+    height: 28px;
+    background: rgba(255, 255, 255, 0.7);
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    flex: 0 0 auto;
+  }
+  .search .lens {
+    width: 10px; height: 10px; border-radius: 50%;
+    border: 1.5px solid var(--text-3);
+    position: relative;
+    flex: 0 0 10px;
+  }
+  .search .lens::after {
+    content: ""; position: absolute; width: 5px; height: 1.5px;
+    background: var(--text-3); bottom: -2px; right: -3px; transform: rotate(45deg);
+  }
+  .search input {
+    border: none; outline: none; background: transparent;
+    font-size: 12px; color: var(--text); width: 100%;
+    font-family: inherit;
+  }
+  .search input::placeholder { color: var(--text-3); }
+  .side-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.6px;
+    color: var(--text-3);
+    padding-left: 8px;
+    flex: 0 0 auto;
+  }
+  #vm-list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; min-height: 0; }
+  .vm-card {
+    display: flex; align-items: center; gap: 10px;
+    border-radius: 8px; padding: 8px 10px;
+    cursor: pointer; border: none; background: transparent;
+    text-align: left; font-family: inherit; width: 100%;
+  }
+  .vm-card:hover { background: rgba(0, 0, 0, 0.06); }
+  .vm-card.active { background: var(--accent); }
+  .vm-icon {
+    width: 34px; height: 34px; border-radius: 8px; flex: 0 0 34px;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 15px; font-weight: 600;
+  }
+  .vm-card.active .vm-icon { background: rgba(255, 255, 255, 0.25) !important; }
+  .vm-text { min-width: 0; flex: 1; }
+  .vm-name {
+    font-size: 13px; font-weight: 500; color: var(--text);
+    display: flex; align-items: center; gap: 6px;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .vm-card.active .vm-name { color: #fff; font-weight: 600; }
+  .vm-card .badge {
+    font-size: 10px; font-weight: 500; padding: 1px 6px;
+    border-radius: 999px; background: rgba(0, 0, 0, 0.07); color: var(--text-2);
+    flex: 0 0 auto;
+  }
+  .vm-card.active .badge { background: rgba(255, 255, 255, 0.28); color: #fff; }
+  .vm-meta { font-size: 11px; color: var(--text-2); margin-top: 2px; line-height: 1.45; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .vm-card.active .vm-meta { color: rgba(255, 255, 255, 0.85); }
+  .empty-side { color: var(--text-3); font-size: 12px; padding: 10px 8px; }
+  .btn-new-vm {
+    flex: 0 0 auto;
+    height: 34px; border: none; border-radius: 7px;
+    background: var(--accent); color: #fff;
+    font-size: 13px; font-weight: 500; font-family: inherit;
+    cursor: pointer;
+  }
+  .btn-new-vm:hover { background: var(--accent-press); }
+  .v-divider { width: 1px; background: var(--hairline); flex: 0 0 1px; }
+
+  /* ---------- Content ---------- */
+  .content {
+    flex: 1;
+    display: flex; flex-direction: column; gap: 12px;
+    padding: 14px 16px 16px;
+    min-width: 0; min-height: 0;
+  }
+  .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; flex: 0 0 auto; }
+  .segmented {
+    display: inline-flex; gap: 2px; background: var(--seg-bg);
+    border-radius: 8px; padding: 2px;
+  }
+  .seg {
+    border: none; background: transparent; border-radius: 6px;
+    padding: 5px 16px; font-size: 13px; color: var(--text);
+    font-family: inherit; cursor: pointer;
+  }
+  .seg:hover:not(:disabled) { background: rgba(0, 0, 0, 0.05); }
+  .seg.active:not(:disabled) {
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+    font-weight: 500;
+  }
+  .seg:disabled { opacity: 0.4; cursor: default; }
+  .tb-right { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-push {
+    background: #fff; border: 1px solid var(--hairline); border-radius: 6px;
+    padding: 5px 12px; font-size: 13px; color: var(--text);
+    font-family: inherit; cursor: pointer;
+    box-shadow: 0 0.5px 1.5px rgba(0, 0, 0, 0.08);
+  }
+  .btn-push:hover:not(:disabled) { background: #f7f7f7; }
+  .btn-push:active:not(:disabled) { background: #efefef; }
+  .btn-push:disabled { opacity: 0.4; cursor: default; }
+  .btn-push.danger { color: var(--danger); }
+
+  /* ---------- Screen ---------- */
+  #screen-container {
+    background: #000;
+    border-radius: 10px;
+    overflow: hidden;
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    width: 100%;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #screen-container > div:not(.placeholder) {
+    white-space: pre;
+    font: 14px var(--mono);
+    line-height: 14px;
+    color: #ccc;
+    padding: 4px;
+  }
+  #screen-container canvas { display: none; }
+  #screen-container canvas.vga {
+    display: block;
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    image-rendering: pixelated;
+  }
+  .placeholder {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 6px; text-align: center; padding: 16px;
+  }
+  .placeholder #ph-title { font-size: 15px; font-weight: 500; color: #98989d; }
+  .placeholder #ph-sub { font-size: 12px; color: #6e6e73; }
+
+  /* ---------- Status / Log / Hint ---------- */
+  #statusbar {
+    display: flex; gap: 18px; align-items: center; flex-wrap: wrap;
+    font-size: 12px; color: var(--text-2); flex: 0 0 auto;
+  }
+  #statusbar .st { display: flex; align-items: center; gap: 6px; }
+  #statusbar .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: #98989d; flex: 0 0 8px;
+  }
+  #statusbar .dot.on { background: #34c759; }
+  #statusbar .dot.err { background: var(--danger); }
+  #log {
+    background: var(--log-bg);
+    border-radius: 8px;
+    padding: 10px 12px;
+    font: 11px/1.6 var(--mono);
+    color: var(--log-text);
+    height: 110px;
+    overflow-y: auto;
+    flex: 0 0 110px;
+  }
+  #log .line { margin-bottom: 1px; word-break: break-word; }
+  #log .line.ok { color: var(--log-ok); }
+  .hint { font-size: 12px; color: var(--text-3); line-height: 1.5; flex: 0 0 auto; }
+  .hint b { color: var(--text-2); font-weight: 600; }
+
+  /* ---------- Dialogs (macOS sheets) ---------- */
+  dialog {
+    background: transparent; border: none; padding: 0;
+    width: 460px; max-width: 94vw;
+  }
+  dialog::backdrop { background: rgba(29, 29, 31, 0.45); }
+  .sheet {
+    background: #fff; border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.3);
+    padding: 22px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .sheet h2 { font-size: 16px; font-weight: 600; color: var(--text); }
+  .field { display: flex; flex-direction: column; gap: 6px; }
+  .field > label {
+    font-size: 11px; font-weight: 600; letter-spacing: 0.4px;
+    color: var(--text-3);
+  }
+  .field input[type="text"], .field input[type="number"], .field select {
+    background: #fff; border: 1px solid var(--hairline); border-radius: 6px;
+    padding: 6px 10px; font-size: 13px; color: var(--text);
+    font-family: inherit; outline: none; width: 100%;
+  }
+  .field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.25); }
+  .row { display: flex; gap: 10px; }
+  .row > * { flex: 1; min-width: 0; }
+  .dropzone {
+    border: 1.5px dashed var(--accent); border-radius: 8px;
+    height: 64px; display: flex; align-items: center; justify-content: center;
+    cursor: pointer; background: #fff;
+    font-size: 13px; font-weight: 500; color: var(--accent);
+  }
+  .dropzone:hover { background: rgba(0, 122, 255, 0.04); }
+  .note { font-size: 11px; color: var(--text-3); line-height: 1.45; }
+  .err { color: var(--danger); font-size: 12px; min-height: 16px; }
+  .sheet-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 4px; }
+  .btn-cancel {
+    background: #fff; border: 1px solid var(--hairline); border-radius: 6px;
+    padding: 6px 16px; font-size: 13px; color: var(--text);
+    font-family: inherit; cursor: pointer;
+  }
+  .btn-cancel:hover { background: #f7f7f7; }
+  .btn-primary {
+    background: var(--accent); border: none; border-radius: 6px;
+    padding: 6px 16px; font-size: 13px; font-weight: 500; color: #fff;
+    font-family: inherit; cursor: pointer;
+  }
+  .btn-primary:hover { background: var(--accent-press); }
+  .btn-primary.danger { background: var(--danger); }
+
+  /* ---------- Backdrop for mobile drawer ---------- */
+  .backdrop { display: none; }
+
+  /* ---------- Mobile ---------- */
+  @media (max-width: 760px) {
+    body { padding: 0; }
+    .window {
+      width: 100%; height: 100%;
+      border-radius: 0; border: none; box-shadow: none;
+    }
+    .titlebar {
+      height: 44px; flex: 0 0 44px;
+      padding: 0 10px 0 max(10px, env(safe-area-inset-left));
+    }
+    .menu-btn { display: block; }
+    .traffic { display: none; }
+    .titlebar .tb-balance { width: 10px; }
+    .win-body { position: relative; }
+    .backdrop.show {
+      display: block;
+      position: absolute; inset: 0;
+      background: rgba(0, 0, 0, 0.35);
+      z-index: 25;
+    }
+    .sidebar {
+      position: absolute; top: 0; bottom: 0; left: 0;
+      width: 78vw; max-width: 300px;
+      z-index: 30;
+      transform: translateX(-105%);
+      transition: transform 0.25s ease;
+      box-shadow: 12px 0 32px rgba(0, 0, 0, 0.25);
+      padding-top: max(12px, env(safe-area-inset-top));
+    }
+    .sidebar.open { transform: none; }
+    .v-divider { display: none; }
+    .content { padding: 10px; gap: 8px; }
+    .toolbar { gap: 6px; }
+    .seg { padding: 7px 12px; }
+    .btn-push { padding: 7px 10px; }
+    #screen-container { min-height: 40vh; flex: 1 1 auto; }
+    #log { height: 72px; flex: 0 0 72px; }
+    #statusbar { font-size: 11px; gap: 10px; }
+    #statusbar #storage-tag { display: none; }
+    .hint { display: none; }
+    dialog { width: 94vw; }
+    .sheet { padding: 18px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="window">
+  <div class="titlebar">
+    <button id="menu-btn" class="menu-btn" aria-label="Machines">☰</button>
+    <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+    <div class="title">VM Manager</div>
+    <div class="tb-balance"></div>
+  </div>
+
+  <div class="win-body">
+    <aside class="sidebar" id="sidebar">
+      <div class="search">
+        <div class="lens"></div>
+        <input id="vm-search" type="text" placeholder="Search" autocomplete="off">
+      </div>
+      <div class="side-label">MACHINES</div>
+      <div id="vm-list"><div class="empty-side">No VMs yet. Create one to get started.</div></div>
+      <button id="new-vm-btn" class="btn-new-vm">+ New VM</button>
+    </aside>
+
+    <div class="backdrop" id="drawer-backdrop"></div>
+
+    <div class="v-divider"></div>
+
+    <main class="content">
+      <div class="toolbar">
+        <div class="segmented">
+          <button id="boot-btn" class="seg active" disabled>Boot</button>
+          <button id="pause-btn" class="seg" disabled>Pause</button>
+          <button id="reset-btn" class="seg" disabled>Reset</button>
+        </div>
+        <div class="tb-right">
+          <button id="save-btn" class="btn-push" disabled>Save State</button>
+          <button id="fs-btn" class="btn-push" disabled>Fullscreen</button>
+          <button id="iso-btn" class="btn-push" disabled>Attach ISO…</button>
+          <button id="delete-btn" class="btn-push danger" disabled>Delete</button>
+        </div>
+      </div>
+
+      <div id="screen-container" tabindex="0">
+        <div></div>
+        <canvas></canvas>
+        <div class="placeholder" id="placeholder">
+          <div id="ph-title">No VM selected</div>
+          <div id="ph-sub">Create a machine on the left, attach an ISO, and press Boot.</div>
+        </div>
+      </div>
+
+      <div id="statusbar">
+        <span class="st"><span class="dot" id="power-dot"></span><span id="power-text">Powered off</span></span>
+        <span class="st" id="vm-info">No VM selected</span>
+        <span class="st" id="cdrom-text"></span>
+        <span class="st" id="disk-text"></span>
+        <span class="st" id="storage-tag" style="margin-left:auto;"></span>
+      </div>
+
+      <div id="log"><div class="line">Ready. VMs, ISOs, virtual disks and save states are stored in your browser (IndexedDB) — nothing leaves your machine.</div></div>
+
+      <p class="hint">
+        <b>Touch:</b> tap to click · drag to move the pointer · long-press or two-finger tap to right-click.
+        <b>Limits:</b> 32 GB RAM and 1 TB sparse disk per VM (the 32-bit engine uses up to 2 GB RAM).
+        The disk starts blank — partition and format it from inside the guest OS.
+      </p>
+    </main>
+  </div>
+</div>
+
+<dialog id="new-vm-dialog">
+  <div class="sheet">
+    <h2>New Virtual Machine</h2>
+    <div class="field">
+      <label for="nv-name">Name</label>
+      <input type="text" id="nv-name" placeholder="My Machine">
+    </div>
+    <div class="field">
+      <label for="nv-ram">Memory (max 32 GB; engine uses up to 2 GB)</label>
+      <select id="nv-ram">
+        <option value="64">64 MB</option>
+        <option value="128" selected>128 MB</option>
+        <option value="256">256 MB</option>
+        <option value="512">512 MB</option>
+        <option value="1024">1 GB</option>
+        <option value="2048">2 GB</option>
+        <option value="4096">4 GB</option>
+        <option value="8192">8 GB</option>
+        <option value="16384">16 GB</option>
+        <option value="32768">32 GB</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="nv-iso-file">Boot ISO</label>
+      <label class="dropzone" for="nv-iso-file">Choose ISO file…</label>
+      <input type="file" id="nv-iso-file" accept=".iso,.img,.bin" style="display:none">
+      <div class="note" id="nv-iso-name">No file selected</div>
+    </div>
+    <div class="field">
+      <label for="nv-disk-size">Virtual disk size (max 1 TB, sparse)</label>
+      <div class="row">
+        <input type="number" id="nv-disk-size" value="4" min="1" step="1">
+        <select id="nv-disk-unit">
+          <option value="1048576">MB</option>
+          <option value="1073741824" selected>GB</option>
+          <option value="1099511627776">TB</option>
+        </select>
+      </div>
+      <div class="note">Raw blank disk — the guest OS must partition and format it.</div>
+      <div class="err" id="nv-error"></div>
+    </div>
+    <div class="sheet-actions">
+      <button id="nv-cancel" class="btn-cancel">Cancel</button>
+      <button id="nv-create" class="btn-primary">Create VM</button>
+    </div>
+  </div>
+</dialog>
+
+<dialog id="confirm-dialog">
+  <div class="sheet">
+    <h2 id="cf-title">Are you sure?</h2>
+    <div class="note" id="cf-text"></div>
+    <div class="sheet-actions">
+      <button id="cf-cancel" class="btn-cancel">Cancel</button>
+      <button id="cf-ok" class="btn-primary danger">Delete</button>
+    </div>
+  </div>
+</dialog>
+
+<script src="https://cdn.jsdelivr.net/npm/v86@latest/build/libv86.js"></script>
+<script>
+(function () {
+  "use strict";
+
+  var DB_NAME = "v86-vm-manager", DB_VERSION = 2;
+  var MAX_RAM_MB = 32768;        /* manager limit: 32 GB */
+  var ENGINE_RAM_MB = 2048;      /* v86 wasm32 engine limit */
+  var MAX_DISK_BYTES = 1099511627776; /* 1 TB */
+  var CHUNK_SIZE = 4 * 1024 * 1024;
+  var MAX_CACHE_CHUNKS = 48;
+  var ICON_COLORS = ["#0A84FF", "#E95420", "#34C759", "#BF5AF2", "#FF9F0A", "#64D2FF"];
+
+  var db = null;
+  var vms = [];
+  var searchQuery = "";
+  var currentVmId = null;
+  var emulator = null;
+  var paused = false;
+  var EmulatorClass = null;
+
+  var $ = function (id) { return document.getElementById(id); };
+  var $list = $("vm-list"), $boot = $("boot-btn"), $pause = $("pause-btn"),
+      $reset = $("reset-btn"), $save = $("save-btn"), $fs = $("fs-btn"),
+      $isoBtn = $("iso-btn"), $delete = $("delete-btn"),
+      $screen = $("screen-container"), $placeholder = $("placeholder"),
+      $powerDot = $("power-dot"), $powerText = $("power-text"),
+      $vmInfo = $("vm-info"), $cdromText = $("cdrom-text"), $diskText = $("disk-text"),
+      $log = $("log"), $storageTag = $("storage-tag");
+
+  function log(msg, cls) {
+    var line = document.createElement("div");
+    line.className = "line" + (cls ? " " + cls : "");
+    var t = new Date().toTimeString().slice(0, 8);
+    line.textContent = "[" + t + "] " + msg;
+    $log.appendChild(line);
+    $log.scrollTop = $log.scrollHeight;
+  }
+  function fmtMB(bytes) { return (bytes / 1048576).toFixed(1) + " MB"; }
+  function fmtDisk(bytes) {
+    if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(bytes % 1073741824 ? 1 : 0) + " GB";
+    if (bytes >= 1048576) return (bytes / 1048576).toFixed(0) + " MB";
+    return bytes + " B";
+  }
+  function uid() {
+    return "vm-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 8);
+  }
+  function iconColor(name) {
+    var h = 0;
+    for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0;
+    return ICON_COLORS[h % ICON_COLORS.length];
+  }
+
+  /* ---------- IndexedDB ---------- */
+  function openDB() {
+    return new Promise(function (resolve, reject) {
+      var req = indexedDB.open(DB_NAME, DB_VERSION);
+      req.onupgradeneeded = function (e) {
+        var d = e.target.result;
+        if (!d.objectStoreNames.contains("isos")) d.createObjectStore("isos", { keyPath: "id" });
+        if (!d.objectStoreNames.contains("vms")) d.createObjectStore("vms", { keyPath: "id" });
+        if (!d.objectStoreNames.contains("chunks")) {
+          var s = d.createObjectStore("chunks", { keyPath: "id" });
+          s.createIndex("disk", "diskId", { unique: false });
+        }
+      };
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  function tx(store, mode, fn) {
+    return new Promise(function (resolve, reject) {
+      var t = db.transaction(store, mode);
+      var req = fn(t.objectStore(store));
+      req.onsuccess = function () { resolve(req.result); };
+      req.onerror = function () { reject(req.error); };
+    });
+  }
+  function dbPut(store, val) { return tx(store, "readwrite", function (s) { return s.put(val); }); }
+  function dbGet(store, key) { return tx(store, "readonly", function (s) { return s.get(key); }); }
+  function dbAll(store) { return tx(store, "readonly", function (s) { return s.getAll(); }); }
+  function dbDel(store, key) { return tx(store, "readwrite", function (s) { return s.delete(key); }); }
+
+  function dbGetChunk(diskId, idx) {
+    return dbGet("chunks", diskId + ":" + idx).then(function (rec) {
+      return rec ? rec.data : undefined;
+    });
+  }
+  function dbPutChunk(diskId, idx, data) {
+    return dbPut("chunks", { id: diskId + ":" + idx, diskId: diskId, chunk: idx, data: data });
+  }
+  function dbDeleteDisk(diskId) {
+    return new Promise(function (resolve, reject) {
+      var t = db.transaction("chunks", "readwrite");
+      var idx = t.objectStore("chunks").index("disk");
+      var req = idx.openCursor(IDBKeyRange.only(diskId));
+      req.onsuccess = function () {
+        var cur = req.result;
+        if (cur) { cur.delete(); cur.continue(); }
+      };
+      t.oncomplete = function () { resolve(); };
+      t.onerror = function () { reject(t.error); };
+    });
+  }
+
+  async function refreshStorageTag() {
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        var est = await navigator.storage.estimate();
+        $storageTag.textContent = (est.usage / 1048576).toFixed(1) + " MB used";
+      }
+    } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- Sparse virtual disk (v86 hda buffer) ---------- */
+  function SparseDisk(diskId, byteLength) {
+    this.diskId = diskId;
+    this.byteLength = byteLength;
+    this.cache = new Map();
+    this.dirty = new Set();
+    this.onprogress = null;
+    this.onload = null;
+  }
+  SparseDisk.prototype.chunkLen = function (idx) {
+    var start = idx * CHUNK_SIZE;
+    return Math.min(CHUNK_SIZE, this.byteLength - start);
+  };
+  SparseDisk.prototype.load = function () {
+    if (this.onload) this.onload(Object.create(null));
+  };
+  SparseDisk.prototype.get = function (start, len, cb) {
+    var self = this;
+    this.readSpan(start, len).then(cb);
+  };
+  SparseDisk.prototype.get_and_cache = function (start, len, cb) {
+    this.get(start, len, cb);
+  };
+  SparseDisk.prototype.get_from_cache = function () { return undefined; };
+  SparseDisk.prototype.set = function (start, sub, cb) {
+    var self = this;
+    this.writeSpan(start, sub).then(function () { cb(); });
+  };
+  SparseDisk.prototype.get_buffer = function (cb) { cb(null); };
+  SparseDisk.prototype.cacheInsert = function (idx, data, isDirty) {
+    if (this.cache.has(idx)) this.cache.delete(idx);
+    this.cache.set(idx, data);
+    if (isDirty) this.dirty.add(idx);
+    while (this.cache.size > MAX_CACHE_CHUNKS) {
+      var oldest = this.cache.keys().next().value;
+      var chunk = this.cache.get(oldest);
+      if (this.dirty.has(oldest)) {
+        this.dirty.delete(oldest);
+        dbPutChunk(this.diskId, oldest, chunk).catch(function (e) {
+          log("Disk flush failed: " + e.message);
+        });
+      }
+      this.cache.delete(oldest);
+    }
+  };
+  SparseDisk.prototype.chunkData = async function (idx) {
+    if (this.cache.has(idx)) {
+      var data = this.cache.get(idx);
+      this.cache.delete(idx);
+      this.cache.set(idx, data);
+      return data;
+    }
+    var stored = await dbGetChunk(this.diskId, idx);
+    var chunk = stored || new Uint8Array(this.chunkLen(idx));
+    this.cacheInsert(idx, chunk, false);
+    return chunk;
+  };
+  SparseDisk.prototype.readSpan = async function (start, len) {
+    var end = Math.min(start + len, this.byteLength);
+    var out = new Uint8Array(end - start);
+    var pos = start;
+    while (pos < end) {
+      var idx = Math.floor(pos / CHUNK_SIZE);
+      var chunkStart = idx * CHUNK_SIZE;
+      var from = pos - chunkStart;
+      var to = Math.min(end, chunkStart + CHUNK_SIZE) - chunkStart;
+      var chunk = await this.chunkData(idx);
+      out.set(chunk.subarray(from, to), pos - start);
+      pos = chunkStart + to;
+    }
+    return out;
+  };
+  SparseDisk.prototype.writeSpan = async function (start, sub) {
+    var end = Math.min(start + sub.length, this.byteLength);
+    var pos = start;
+    while (pos < end) {
+      var idx = Math.floor(pos / CHUNK_SIZE);
+      var chunkStart = idx * CHUNK_SIZE;
+      var from = pos - chunkStart;
+      var to = Math.min(end, chunkStart + CHUNK_SIZE) - chunkStart;
+      var chunk = await this.chunkData(idx);
+      chunk.set(sub.subarray(pos - start, pos - start + (to - from)), from);
+      this.cacheInsert(idx, chunk, true);
+      pos = chunkStart + to;
+    }
+  };
+  SparseDisk.prototype.flush = async function () {
+    if (!this.dirty.size) return;
+    var ids = Array.from(this.dirty);
+    this.dirty.clear();
+    for (var i = 0; i < ids.length; i++) {
+      var chunk = this.cache.get(ids[i]);
+      if (chunk) await dbPutChunk(this.diskId, ids[i], chunk);
+    }
+  };
+
+  /* ---------- State ---------- */
+  function currentVm() {
+    for (var i = 0; i < vms.length; i++) if (vms[i].id === currentVmId) return vms[i];
+    return null;
+  }
+  function setStatus(state) {
+    $powerDot.className = "dot" + (state === "on" ? " on" : state === "err" ? " err" : "");
+    $powerText.textContent =
+      state === "on" ? "Running" : state === "err" ? "Error" : "Powered off";
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function renderVmList() {
+    $list.innerHTML = "";
+    var filtered = vms.filter(function (vm) {
+      return !searchQuery || vm.name.toLowerCase().indexOf(searchQuery) !== -1;
+    });
+    if (!filtered.length) {
+      $list.innerHTML = '<div class="empty-side">' +
+        (vms.length ? "No VMs match your search." : "No VMs yet. Create one to get started.") +
+        "</div>";
+      return;
+    }
+    filtered.sort(function (a, b) { return (b.updated || 0) - (a.updated || 0); });
+    filtered.forEach(function (vm) {
+      var card = document.createElement("button");
+      card.type = "button";
+      card.className = "vm-card" + (vm.id === currentVmId ? " active" : "");
+      var meta = (vm.ram || 128) + " MB RAM · " +
+        (vm.diskSize ? fmtDisk(vm.diskSize) + " disk" : "no disk") +
+        "<br>" + (vm.isoName || "no ISO");
+      card.innerHTML =
+        '<div class="vm-icon" style="background:' + iconColor(vm.name) + '">' +
+        escapeHtml(vm.name.charAt(0).toUpperCase()) + "</div>" +
+        '<div class="vm-text">' +
+        '<div class="vm-name">' + escapeHtml(vm.name) +
+        (vm.state ? ' <span class="badge">saved</span>' : "") + "</div>" +
+        '<div class="vm-meta">' + meta + "</div>" +
+        "</div>";
+      card.addEventListener("click", function () { selectVm(vm.id); });
+      $list.appendChild(card);
+    });
+  }
+
+  function refreshControls() {
+    var vm = currentVm();
+    var running = !!emulator;
+    $boot.disabled = !vm || running;
+    $boot.textContent = vm && vm.state ? "Resume" : "Boot";
+    $pause.disabled = !running;
+    $pause.textContent = paused ? "Resume" : "Pause";
+    $reset.disabled = !running;
+    $save.disabled = !running;
+    $fs.disabled = !running;
+    $isoBtn.disabled = !vm || running;
+    $delete.disabled = !vm || running;
+    $vmInfo.textContent = vm ? vm.name + " · " + vm.ram + " MB RAM" : "No VM selected";
+    $cdromText.textContent = vm ? (vm.isoName ? "CD: " + vm.isoName : "No CD inserted") : "";
+    $diskText.textContent = vm ? (vm.diskSize ? "Disk: " + fmtDisk(vm.diskSize) + " (sparse)" : "No disk") : "";
+    $placeholder.style.display = running ? "none" : "flex";
+    if (!running) {
+      $("ph-title").textContent = vm ? vm.name : "No VM selected";
+      $("ph-sub").textContent = vm
+        ? (vm.state ? "Has a saved state — press Resume." : "Press Boot to start this machine.")
+        : "Create a machine on the left, attach an ISO, and press Boot.";
+    }
+    var activeSeg = running ? $pause : $boot;
+    [$boot, $pause, $reset].forEach(function (b) { b.classList.remove("active"); });
+    if (!activeSeg.disabled) activeSeg.classList.add("active");
+    renderVmList();
+  }
+
+  /* ---------- VM lifecycle ---------- */
+  var $sidebar = $("sidebar"), $backdrop = $("drawer-backdrop");
+  function closeDrawer() {
+    $sidebar.classList.remove("open");
+    $backdrop.classList.remove("show");
+  }
+  $("menu-btn").addEventListener("click", function () {
+    $sidebar.classList.add("open");
+    $backdrop.classList.add("show");
+  });
+  $backdrop.addEventListener("click", closeDrawer);
+  window.addEventListener("resize", function () {
+    if (window.innerWidth > 760) closeDrawer();
+  });
+
+  function selectVm(id) {
+    if (emulator) { log("Stop the running machine before switching VMs."); return; }
+    currentVmId = id;
+    closeDrawer();
+    refreshControls();
+  }
+
+  async function stopEmulator() {
+    if (emulator) {
+      try { emulator.destroy(); } catch (e) {}
+      emulator = null;
+    }
+    paused = false;
+    setStatus("off");
+    refreshControls();
+  }
+
+  async function boot() {
+    var vm = currentVm();
+    if (!vm) return;
+    var isoRec = vm.isoId ? await dbGet("isos", vm.isoId) : null;
+    if (!isoRec) { log("This VM has no ISO attached. Use 'Attach ISO…' first."); return; }
+
+    await stopEmulator();
+    if (!EmulatorClass) {
+      EmulatorClass = typeof V86 !== "undefined" ? V86 : window.V86Starter;
+    }
+    var restoreState = vm.state || null;
+    var ram = vm.ram;
+    if (ram > ENGINE_RAM_MB) {
+      ram = ENGINE_RAM_MB;
+      log("RAM clamped from " + vm.ram + " MB to " + ENGINE_RAM_MB + " MB (32-bit engine limit).");
+    }
+    var disk = vm.diskSize ? new SparseDisk(vm.id, vm.diskSize) : null;
+
+    var cfg = {
+      wasm_path: "https://cdn.jsdelivr.net/npm/v86@latest/build/v86.wasm",
+      memory_size: ram * 1048576,
+      vga_memory_size: 8 * 1048576,
+      screen_container: $screen,
+      cdrom: { buffer: isoRec.blob },
+      autostart: !restoreState
+    };
+    if (disk) cfg.hda = disk;
+
+    try {
+      emulator = new EmulatorClass(cfg);
+    } catch (e) {
+      setStatus("err");
+      log("Failed to start emulator: " + e.message);
+      return;
+    }
+
+    emulator.add_listener("emulator-ready", async function () {
+      if (restoreState) {
+        try {
+          emulator.restore_state(restoreState);
+          emulator.run();
+          log("Restored saved state of '" + vm.name + "'.", "ok");
+        } catch (e) {
+          log("State restore failed (" + e.message + "), booting fresh…");
+          emulator.restart();
+        }
+      } else {
+        log("Booting '" + vm.name + "' from " + vm.isoName +
+          " (" + ram + " MB RAM" + (disk ? ", " + fmtDisk(vm.diskSize) + " disk" : "") + ")…", "ok");
+      }
+    });
+    emulator.add_listener("emulator-started", function () {
+      setStatus("on");
+      paused = false;
+      refreshControls();
+      $screen.focus();
+    });
+    emulator.add_listener("emulator-stopped", function () {
+      if (!paused) setStatus("off");
+      if (disk) disk.flush();
+    });
+    emulator.add_listener("download-error", function (e) {
+      setStatus("err");
+      log("Load error: " + (e && e.file ? e.file : "resource failed to load"));
+    });
+
+    refreshControls();
+  }
+
+  async function saveState() {
+    var vm = currentVm();
+    if (!emulator || !vm) return;
+    var wasPaused = paused;
+    try {
+      emulator.stop();
+      var state = await emulator.save_state();
+      vm.state = state;
+      vm.updated = Date.now();
+      await dbPut("vms", vm);
+      log("Saved state of '" + vm.name + "' (" + fmtMB(state.byteLength) + " snapshot).", "ok");
+    } catch (e) {
+      log("Save state failed: " + e.message);
+    }
+    if (!wasPaused) { emulator.run(); }
+    paused = wasPaused;
+    refreshControls();
+    refreshStorageTag();
+  }
+
+  async function deleteVm() {
+    var vm = currentVm();
+    if (!vm || emulator) return;
+    var ok = await confirmDialog(
+      "Delete '" + vm.name + "'?",
+      "This removes the VM, its save state, its virtual disk contents, and its attached ISO (if no other VM uses it)."
+    );
+    if (!ok) return;
+    await dbDel("vms", vm.id);
+    await dbDeleteDisk(vm.id);
+    if (vm.isoId) {
+      var others = vms.filter(function (v) { return v.id !== vm.id && v.isoId === vm.isoId; });
+      if (!others.length) await dbDel("isos", vm.isoId);
+    }
+    vms = vms.filter(function (v) { return v.id !== vm.id; });
+    currentVmId = null;
+    log("Deleted VM '" + vm.name + "'.");
+    refreshControls();
+    refreshStorageTag();
+  }
+
+  async function attachIso() {
+    var vm = currentVm();
+    if (!vm || emulator) return;
+    var input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".iso,.img,.bin";
+    input.onchange = async function () {
+      var file = input.files[0];
+      if (!file) return;
+      var isoRec = await storeIso(file);
+      var oldIsoId = vm.isoId;
+      vm.isoId = isoRec.id;
+      vm.isoName = isoRec.name;
+      vm.updated = Date.now();
+      await dbPut("vms", vm);
+      if (oldIsoId && oldIsoId !== isoRec.id) {
+        var others = vms.filter(function (v) { return v.isoId === oldIsoId; });
+        if (!others.length) await dbDel("isos", oldIsoId);
+      }
+      log("Attached '" + isoRec.name + "' to '" + vm.name + "'.");
+      refreshControls();
+      refreshStorageTag();
+    };
+    input.click();
+  }
+
+  async function storeIso(file) {
+    var id = file.name + "::" + file.size;
+    var existing = await dbGet("isos", id);
+    if (existing) return existing;
+    var rec = { id: id, name: file.name, size: file.size, blob: file, added: Date.now() };
+    await dbPut("isos", rec);
+    return rec;
+  }
+
+  /* ---------- New VM dialog ---------- */
+  var $dlg = $("new-vm-dialog"), $nvFile = $("nv-iso-file"), $nvIsoName = $("nv-iso-name"),
+      $nvError = $("nv-error");
+  var pendingFile = null;
+
+  $("new-vm-btn").addEventListener("click", function () {
+    pendingFile = null;
+    $nvFile.value = "";
+    $nvIsoName.textContent = "No file selected";
+    $("nv-name").value = "";
+    $("nv-ram").value = "128";
+    $("nv-disk-size").value = "4";
+    $("nv-disk-unit").value = "1073741824";
+    $nvError.textContent = "";
+    $dlg.showModal();
+  });
+  $("nv-cancel").addEventListener("click", function () { $dlg.close(); });
+  $nvFile.addEventListener("change", function () {
+    pendingFile = $nvFile.files[0] || null;
+    $nvIsoName.textContent = pendingFile
+      ? pendingFile.name + " (" + fmtMB(pendingFile.size) + ")"
+      : "No file selected";
+  });
+  $("nv-create").addEventListener("click", async function () {
+    $nvError.textContent = "";
+    var name = $("nv-name").value.trim() || "Unnamed VM";
+    var ram = parseInt($("nv-ram").value, 10);
+    var size = parseFloat($("nv-disk-size").value);
+    var unit = parseInt($("nv-disk-unit").value, 10);
+    if (!pendingFile) { $nvError.textContent = "Pick an ISO first."; return; }
+    if (!(size > 0)) { $nvError.textContent = "Enter a disk size above 0."; return; }
+    var diskBytes = Math.floor(size * unit / 512) * 512;
+    if (diskBytes > MAX_DISK_BYTES) { $nvError.textContent = "Disk size is limited to 1 TB."; return; }
+    if (ram > MAX_RAM_MB) { $nvError.textContent = "RAM is limited to 32 GB."; return; }
+
+    var isoRec = await storeIso(pendingFile);
+    var vm = {
+      id: uid(), name: name, ram: ram,
+      diskSize: diskBytes,
+      isoId: isoRec.id, isoName: isoRec.name,
+      state: null, created: Date.now(), updated: Date.now()
+    };
+    await dbPut("vms", vm);
+    vms.push(vm);
+    currentVmId = vm.id;
+    $dlg.close();
+    log("Created VM '" + name + "' (" + ram + " MB RAM, " + fmtDisk(diskBytes) +
+      " sparse disk, " + isoRec.name + ").", "ok");
+    refreshControls();
+    refreshStorageTag();
+  });
+
+  /* ---------- Confirm dialog ---------- */
+  var $cf = $("confirm-dialog"), cfResolve = null;
+  function confirmDialog(title, text) {
+    $("cf-title").textContent = title;
+    $("cf-text").textContent = text;
+    $cf.showModal();
+    return new Promise(function (res) { cfResolve = res; });
+  }
+  $("cf-cancel").addEventListener("click", function () { $cf.close(); if (cfResolve) cfResolve(false); });
+  $("cf-ok").addEventListener("click", function () { $cf.close(); if (cfResolve) cfResolve(true); });
+
+  /* ---------- Controls ---------- */
+  $boot.addEventListener("click", boot);
+  $pause.addEventListener("click", async function () {
+    if (!emulator) return;
+    paused = !paused;
+    if (paused) {
+      emulator.stop();
+      log("Paused.");
+      var vm = currentVm();
+      if (vm && vm.diskSize) {
+        var d = emulator.cpu && emulator.cpu.devices.ide && emulator.cpu.devices.ide.primary.master.buffer;
+        if (d instanceof SparseDisk) await d.flush();
+      }
+    } else { emulator.run(); log("Resumed."); }
+    refreshControls();
+  });
+  $reset.addEventListener("click", function () {
+    if (emulator) { emulator.restart(); log("Machine reset."); }
+  });
+  $save.addEventListener("click", saveState);
+  $fs.addEventListener("click", function () {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else if ($screen.requestFullscreen) $screen.requestFullscreen();
+  });
+  $isoBtn.addEventListener("click", attachIso);
+  $delete.addEventListener("click", deleteVm);
+  $("vm-search").addEventListener("input", function (e) {
+    searchQuery = e.target.value.toLowerCase();
+    renderVmList();
+  });
+
+  document.addEventListener("keydown", function (e) {
+    if (e.key === "Escape" && document.activeElement === $screen) $screen.blur();
+  });
+  window.addEventListener("pagehide", function () {
+    var vm = currentVm();
+    if (emulator && vm && vm.diskSize) {
+      var d = emulator.cpu && emulator.cpu.devices.ide && emulator.cpu.devices.ide.primary.master.buffer;
+      if (d instanceof SparseDisk) d.flush();
+    }
+  });
+  window.addEventListener("beforeunload", function (e) {
+    if (emulator && !paused) { e.preventDefault(); e.returnValue = ""; }
+  });
+
+  /* ---------- Touch input ---------- */
+  var touchState = null;
+  var TAP_MS = 500, TAP_SLOP = 12, LONG_PRESS_MS = 550, CLICK_RELEASE_MS = 80;
+
+  function touchBus() {
+    return emulator && emulator.bus ? emulator.bus : null;
+  }
+  function sendTouchClick(right) {
+    var bus = touchBus();
+    if (!bus) return;
+    bus.send("mouse-click", right ? [false, false, true] : [true, false, false]);
+    setTimeout(function () {
+      var b = touchBus();
+      if (b) b.send("mouse-click", [false, false, false]);
+    }, CLICK_RELEASE_MS);
+  }
+  function clearLongPress() {
+    if (touchState && touchState.longPressTimer) {
+      clearTimeout(touchState.longPressTimer);
+      touchState.longPressTimer = null;
+    }
+  }
+  function endLongPress() {
+    if (touchState && touchState.longPressFired) {
+      touchState.longPressFired = false;
+      var bus = touchBus();
+      if (bus) bus.send("mouse-click", [false, false, false]);
+    }
+  }
+  function findTouch(list, id) {
+    for (var i = 0; i < list.length; i++) if (list[i].identifier === id) return list[i];
+    return null;
+  }
+
+  $screen.addEventListener("touchstart", function (e) {
+    if (touchState && e.touches.length > touchState.fingers) {
+      touchState.fingers = e.touches.length;
+      clearLongPress();
+      endLongPress();
+    }
+    if (touchState || !touchBus()) return;
+    $screen.focus();
+    var t = e.changedTouches[e.changedTouches.length - 1];
+    touchState = {
+      id: t.identifier,
+      x: t.clientX, y: t.clientY,
+      startX: t.clientX, startY: t.clientY,
+      startT: Date.now(),
+      fingers: e.touches.length,
+      moved: false,
+      longPressTimer: null,
+      longPressFired: false
+    };
+    if (e.touches.length === 1) {
+      touchState.longPressTimer = setTimeout(function () {
+        if (touchState && !touchState.moved) {
+          touchState.longPressFired = true;
+          var bus = touchBus();
+          if (bus) bus.send("mouse-click", [false, false, true]);
+        }
+      }, LONG_PRESS_MS);
+    }
+  }, { passive: true });
+
+  $screen.addEventListener("touchmove", function (e) {
+    if (!touchState) return;
+    var t = findTouch(e.changedTouches, touchState.id) ||
+            e.changedTouches[e.changedTouches.length - 1];
+    touchState.x = t.clientX;
+    touchState.y = t.clientY;
+    if (Math.abs(t.clientX - touchState.startX) > TAP_SLOP ||
+        Math.abs(t.clientY - touchState.startY) > TAP_SLOP) {
+      if (!touchState.moved) {
+        touchState.moved = true;
+        clearLongPress();
+        endLongPress();
+      }
+    }
+  }, { passive: true });
+
+  function touchEnd(e) {
+    if (!touchState) return;
+    var st = touchState;
+    var dt = Date.now() - st.startT;
+    var moved = st.moved ||
+      Math.abs((st.x || 0) - st.startX) > TAP_SLOP ||
+      Math.abs((st.y || 0) - st.startY) > TAP_SLOP;
+    touchState = null;
+    if (st.longPressTimer) clearTimeout(st.longPressTimer);
+    if (st.longPressFired) {
+      var bus = touchBus();
+      if (bus) bus.send("mouse-click", [false, false, false]);
+      e.preventDefault();
+      return;
+    }
+    if (!moved && dt < TAP_MS && touchBus()) {
+      sendTouchClick(st.fingers >= 2);
+      e.preventDefault();
+    }
+  }
+  $screen.addEventListener("touchend", touchEnd, { passive: false });
+  $screen.addEventListener("touchcancel", function () {
+    if (touchState) {
+      if (touchState.longPressTimer) clearTimeout(touchState.longPressTimer);
+      endLongPress();
+      touchState = null;
+    }
+  });
+
+  /* ---------- Init ---------- */
+  async function init() {
+    try {
+      db = await openDB();
+    } catch (e) {
+      log("IndexedDB unavailable — persistence disabled: " + e.message);
+      return;
+    }
+    vms = (await dbAll("vms")) || [];
+    log("Loaded " + vms.length + " saved VM" + (vms.length === 1 ? "" : "s") + " from browser storage.");
+    refreshControls();
+    refreshStorageTag();
+    if (typeof V86 === "undefined" && typeof window.V86Starter === "undefined") {
+      log("v86 library failed to load from CDN. Check your connection and reload.");
+      setStatus("err");
+    } else {
+      log("v86 library loaded. Limits: 32 GB RAM · 1 TB sparse disk per VM.", "ok");
+    }
+  }
+  init();
+})();
+</script>
+</body>
+</html>
